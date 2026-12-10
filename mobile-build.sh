@@ -5,6 +5,8 @@
 # Default configuration
 UPDATE_VERSION=false
 FORCE_SYNC=false
+BUILD_BUNDLE=false
+BUILD_APK=false
 PLATFORM=""
 
 # Show help information
@@ -17,6 +19,12 @@ show_help() {
   echo "                            json' and increment minor version, then update 'build.gradle',"
   echo "                            'dev/add_changelog.sh', F-Droid metadata and the iOS"
   echo "                            'project.pbxproj' (MARKETING_VERSION + CURRENT_PROJECT_VERSION)"
+  echo "  -b, --build               Build the signed bundle (aab, the Play Store"
+  echo "                            artifact) to download/Lalumo_v<version>.aab"
+  echo "                            and install it on a connected device via"
+  echo "                            bundletool (overwrites)"
+  echo "  --apk                     Build only the APK download/Lalumo-<version>.apk"
+  echo "                            and install it via adb instead of the bundle"
   echo ""
   echo "Platforms:"
   echo "  android    Build and open Android project"
@@ -37,6 +45,14 @@ parse_args() {
         ;;
       -u|--update-version)
         UPDATE_VERSION=true
+        shift
+        ;;
+      -b|--build)
+        BUILD_BUNDLE=true
+        shift
+        ;;
+      --apk)
+        BUILD_APK=true
         shift
         ;;
       android|ios|update)
@@ -181,6 +197,9 @@ update_version() {
 # Parse command line arguments
 parse_args "$@"
 
+# Run inside the repo root regardless of caller cwd.
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
 # Update version if not skipped
 if [ "$UPDATE_VERSION" = true ]; then
   echo "###### 3. Updating version numbers..."
@@ -283,6 +302,114 @@ done < "$TEMP_IMG_DIR/used_images.txt"
 rm -rf "$TEMP_IMG_DIR"
 
 echo "Only used images copied successfully"
+
+# Release artifacts + device install (-b/--build, --apk)
+if [ "$BUILD_BUNDLE" = true ] || [ "$BUILD_APK" = true ]; then
+  if [ -n "$PLATFORM" ] && [ "$PLATFORM" != "android" ]; then
+    echo "ERROR: -b/--build and --apk only work for android, not $PLATFORM" >&2
+    exit 1
+  fi
+
+  # Gradle needs a full JDK; the default java on this machine is a JRE,
+  # so derive JAVA_HOME from the resolved javac (or a known JDK path).
+  if [ -n "$JAVA_HOME" ] && [ ! -x "$JAVA_HOME/bin/javac" ]; then
+    echo "JAVA_HOME points at a JRE without javac — rediscovering a JDK"
+    unset JAVA_HOME
+  fi
+  if [ -z "$JAVA_HOME" ]; then
+    if command -v javac >/dev/null 2>&1; then
+      JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+    elif [ -x /usr/lib/jvm/java-21-openjdk-amd64/bin/javac ]; then
+      JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+    else
+      echo "ERROR: no JDK found — install a JDK or set JAVA_HOME" >&2
+      exit 1
+    fi
+    export JAVA_HOME
+  fi
+  echo "Using JAVA_HOME=$JAVA_HOME"
+
+  echo "###### 13.5. Building release artifacts via gradle..."
+  GRADLE_TASKS=""
+  [ "$BUILD_BUNDLE" = true ] && GRADLE_TASKS="bundleRelease"
+  [ "$BUILD_APK" = true ] && GRADLE_TASKS="$GRADLE_TASKS assembleRelease"
+  if ! (cd android && ./gradlew $GRADLE_TASKS); then
+    echo "ERROR: gradle build failed" >&2
+    exit 1
+  fi
+
+  VERSION=$(grep -oP '"version":\s*"\K[^"]+' package.json)
+  mkdir -p download
+
+  if [ "$BUILD_BUNDLE" = true ]; then
+    AAB_DEST="download/Lalumo_v${VERSION}.aab"
+    cp "android/app/build/outputs/bundle/release/app-release.aab" "$AAB_DEST" || exit 1
+    echo "AAB written to $AAB_DEST — upload it in the Play Console"
+  fi
+  if [ "$BUILD_APK" = true ]; then
+    APK_DEST="download/Lalumo-${VERSION}.apk"
+    cp "android/app/build/outputs/apk/release/app-release.apk" "$APK_DEST" || exit 1
+    echo "APK written to $APK_DEST"
+  fi
+
+  DEVICE_CONNECTED=false
+  if command -v adb >/dev/null 2>&1 && adb devices | awk 'NR>1 && $2=="device"' | grep -q .; then
+    DEVICE_CONNECTED=true
+  fi
+
+  if [ "$BUILD_BUNDLE" = true ]; then
+    # bundletool does the device install (apk splits + adb). The jar in
+    # the gradle cache is library-only (no Main-Class), so keep a pinned
+    # release jar locally instead of a global install.
+    BUNDLETOOL_JAR="$HOME/devtools/bundletool.jar"
+    if [ ! -f "$BUNDLETOOL_JAR" ]; then
+      echo "Downloading bundletool 1.18.3 to $BUNDLETOOL_JAR ..."
+      mkdir -p "$HOME/devtools"
+      curl -fsSL -o "$BUNDLETOOL_JAR" \
+        "https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar"
+    fi
+    echo "Using bundletool $BUNDLETOOL_JAR"
+
+    APKS_DEST="/var/tmp/devin/Lalumo-${VERSION}.apks"
+    mkdir -p /var/tmp/devin
+    echo "Generating device apks from the bundle..."
+    "$JAVA_HOME/bin/java" -jar "$BUNDLETOOL_JAR" build-apks \
+      --bundle="$AAB_DEST" --output="$APKS_DEST" --overwrite || exit 1
+
+    if [ "$DEVICE_CONNECTED" = true ]; then
+      # uninstall first: the generated splits are debug-signed and never
+      # match an existing install's signature (app data is lost).
+      echo "Device connected — installing bundle splits..."
+      if adb shell pm list packages com.lalumo.app | grep -q com.lalumo.app; then
+        adb uninstall com.lalumo.app
+      fi
+      "$JAVA_HOME/bin/java" -jar "$BUNDLETOOL_JAR" install-apks --apks="$APKS_DEST"
+    else
+      echo ""
+      echo "Install the bundle on a connected Android device with:"
+      echo "  adb uninstall com.lalumo.app"
+      echo "  java -jar $BUNDLETOOL_JAR install-apks --apks=$APKS_DEST"
+      echo ""
+    fi
+  elif [ "$BUILD_APK" = true ]; then
+    if [ "$DEVICE_CONNECTED" = true ]; then
+      # uninstall first: the release signature differs from an existing
+      # Play Store install (app data is lost).
+      echo "Device connected — installing..."
+      if adb shell pm list packages com.lalumo.app | grep -q com.lalumo.app; then
+        adb uninstall com.lalumo.app
+      fi
+      adb install "$APK_DEST"
+    else
+      echo ""
+      echo "Install on the connected Android device with:"
+      echo "  adb uninstall com.lalumo.app && adb install $APK_DEST"
+      echo ""
+    fi
+  fi
+  echo "Mobile build complete!"
+  exit 0
+fi
 
 echo "###### 14. Build process completed"
 echo "Platform: ${PLATFORM:-all}"
