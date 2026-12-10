@@ -2,6 +2,11 @@
 =========
 
 
+## Version 7.3 (2026-12-10)
+- Italienische Übersetzung hinzugefügt
+- Bugfixes und allgemeine Verbesserungen der UI
+
+
 ## Version 7.2 (2026-06-03)
 - Bugfixes und allgemeine Verbesserungen der UI
 

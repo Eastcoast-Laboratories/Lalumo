@@ -13,7 +13,7 @@ Google Play evaluates the uploaded AAB. A warning in Play Console can refer to a
 Inspect the exact AAB before uploading:
 
 ```bash
-java -jar "$HOME/devtools/bundletool.jar" dump manifest --bundle download/Lalumo_v<version>.aab | sed -n '1,5p'
+java -jar "$HOME/devtools/bundletool.jar" dump manifest --bundle download/Lalumo_<version>.aab | sed -n '1,5p'
 ```
 
 The output must contain the intended values, for example:
@@ -31,7 +31,7 @@ A release build writes the signed bundle to:
 android/app/build/outputs/bundle/release/app-release.aab
 ```
 
-For upload consistency with older releases, copy it to `download/Lalumo_v<version>.aab` after verifying that the destination does not already exist. Never overwrite a previously uploaded artifact silently.
+For upload consistency with older releases, copy it to `download/Lalumo_<version>.aab` after verifying that the destination does not already exist. Never overwrite a previously uploaded artifact silently.
 
 ## Capacitor target SDK support
 

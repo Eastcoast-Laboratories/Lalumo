@@ -1,0 +1,10 @@
+# Play Store Changelogs für Version 7.3
+
+<en-GB>
+- Italian translation added
+- Bug fixes and general UI improvements
+</en-GB>
+<de-DE>
+- Italienische Übersetzung hinzugefügt
+- Bugfixes und allgemeine Verbesserungen der UI
+</de-DE>

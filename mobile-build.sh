@@ -20,10 +20,10 @@ show_help() {
   echo "                            'dev/add_changelog.sh', F-Droid metadata and the iOS"
   echo "                            'project.pbxproj' (MARKETING_VERSION + CURRENT_PROJECT_VERSION)"
   echo "  -b, --build               Build the signed bundle (aab, the Play Store"
-  echo "                            artifact) to download/Lalumo_v<version>.aab"
+  echo "                            artifact) to download/Lalumo_<version>.aab"
   echo "                            and install it on a connected device via"
   echo "                            bundletool (overwrites)"
-  echo "  --apk                     Build only the APK download/Lalumo-<version>.apk"
+  echo "  --apk                     Build only the APK download/Lalumo_<version>.apk"
   echo "                            and install it via adb instead of the bundle"
   echo ""
   echo "Platforms:"
@@ -342,12 +342,12 @@ if [ "$BUILD_BUNDLE" = true ] || [ "$BUILD_APK" = true ]; then
   mkdir -p download
 
   if [ "$BUILD_BUNDLE" = true ]; then
-    AAB_DEST="download/Lalumo_v${VERSION}.aab"
+    AAB_DEST="download/Lalumo_${VERSION}.aab"
     cp "android/app/build/outputs/bundle/release/app-release.aab" "$AAB_DEST" || exit 1
     echo "AAB written to $AAB_DEST — upload it in the Play Console"
   fi
   if [ "$BUILD_APK" = true ]; then
-    APK_DEST="download/Lalumo-${VERSION}.apk"
+    APK_DEST="download/Lalumo_${VERSION}.apk"
     cp "android/app/build/outputs/apk/release/app-release.apk" "$APK_DEST" || exit 1
     echo "APK written to $APK_DEST"
   fi
@@ -370,7 +370,7 @@ if [ "$BUILD_BUNDLE" = true ] || [ "$BUILD_APK" = true ]; then
     fi
     echo "Using bundletool $BUNDLETOOL_JAR"
 
-    APKS_DEST="/var/tmp/devin/Lalumo-${VERSION}.apks"
+    APKS_DEST="/var/tmp/devin/Lalumo_${VERSION}.apks"
     mkdir -p /var/tmp/devin
     echo "Generating device apks from the bundle..."
     "$JAVA_HOME/bin/java" -jar "$BUNDLETOOL_JAR" build-apks \

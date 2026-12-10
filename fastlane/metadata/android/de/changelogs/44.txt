@@ -1,0 +1,2 @@
+- Italienische Übersetzung hinzugefügt
+- Bugfixes und allgemeine Verbesserungen der UI
